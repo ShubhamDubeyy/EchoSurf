@@ -1,5 +1,0 @@
-🌊 EchoSurf — Multi-tab, multi-project browser interface for any terminal AI assistant.
-
-A clean, minimal web GUI that wraps any command-line AI tool (Claude, ChatGPT CLI, Ollama, tgpt, or custom scripts). Features multi-tab sessions, project management, collapsible chat sidebar, image paste support, inline diff viewer, and full keyboard shortcut coverage. Flask + Socket.IO backend with real-time streaming. Works with any CLI that reads stdin and writes to stdout.
-
-Made by Shubham — github.com/ShubhamDubeyy
