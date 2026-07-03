@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EchoSurf</title>
+<link rel="stylesheet" href="/static/css/style.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+</head>
+<body>
+
+<div class="app">
+  <!-- TOP BAR -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <button class="top-btn" id="btn-toggle-sidebar" title="Toggle sidebar (Ctrl+B)">☰</button>
+      <span class="logo">🌊 EchoSurf</span>
+      <nav class="tab-bar" id="tab-bar"></nav>
+      <button class="top-btn" id="btn-new-tab" title="New Tab (Ctrl+T)">+</button>
+    </div>
+    <div class="topbar-right">
+      <select class="project-select" id="project-select" title="Switch project"></select>
+      <button class="top-btn" id="btn-new-project" title="New Project (Ctrl+Shift+N)">📁 +</button>
+      <button class="top-btn" id="btn-save-project" title="Save project (Ctrl+S)">💾</button>
+      <button class="top-btn" id="btn-toggle-diff" title="Toggle diff panel (Ctrl+\)">◫</button>
+      <button class="top-btn" id="btn-clear" title="Clear tab display (Ctrl+L)">🧹</button>
+    </div>
+  </header>
+
+  <!-- MAIN AREA -->
+  <div class="main">
+    <!-- Sidebar (history panel) -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <span class="sidebar-title">Chats</span>
+        <button class="sidebar-new-btn" id="btn-sidebar-new-tab" title="New Tab">+</button>
+      </div>
+      <div class="sidebar-list" id="sidebar-list"></div>
+      <div class="sidebar-footer">
+        <button class="sidebar-proj-btn" id="btn-sidebar-new-project">📁 New Project</button>
+      </div>
+    </aside>
+
+    <!-- Tab content stack -->
+    <div class="tab-content-stack" id="tab-stack"></div>
+
+    <!-- Diff panel -->
+    <aside class="diff-panel" id="diff-panel" style="display:none">
+      <div class="diff-toolbar">
+        <span>📊 Review</span>
+        <div>
+          <button class="top-btn" id="btn-diff-accept">✓ Accept</button>
+          <button class="top-btn" id="btn-diff-reject">✕ Reject</button>
+          <button class="top-btn" id="btn-diff-close">✕</button>
+        </div>
+      </div>
+      <div class="diff-body" id="diff-body"></div>
+    </aside>
+  </div>
+</div>
+
+<!-- New Project Modal -->
+<div class="modal-overlay" id="modal-new-project" style="display:none">
+  <div class="modal-box">
+    <h3>📁 New Project</h3>
+    <input class="modal-input" id="new-proj-name" placeholder="Project name">
+    <input class="modal-input" id="new-proj-dir" placeholder="Working directory (e.g. ~/my-project)">
+    <div class="modal-btns">
+      <button class="btn" id="btn-cancel-project">Cancel</button>
+      <button class="btn btn-primary" id="btn-create-project">Create</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.4/socket.io.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script src="/static/js/app.js"></script>
+</body>
+</html>
