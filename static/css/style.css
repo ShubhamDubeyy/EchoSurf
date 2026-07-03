@@ -527,7 +527,7 @@ html, body {
   border-radius: var(--radius-lg) var(--radius-lg) 4px var(--radius-lg);
 }
 
-.msg.claude {
+.msg.assistant {
   background: var(--bg3);
   border: 1px solid var(--border);
   align-self: flex-start;
@@ -1146,7 +1146,7 @@ html, body {
     margin-left: 12px;
   }
 
-  .msg.claude {
+  .msg.assistant {
     margin-right: 12px;
   }
 

@@ -1,5 +1,5 @@
 /**
- * EchoSurf — Multi-tab AI assistant browser interface
+ * EchoSurf — Multi-tab browser interface for terminal tools
  * Made by Shubham (https://github.com/ShubhamDubeyy)
  */
 const $=id=>document.getElementById(id);

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-EchoSurf Server — Multi-tab, multi-project terminal AI assistant GUI.
-Works with any CLI-based AI tool: Claude, ChatGPT, Ollama, tgpt, etc.
+EchoSurf Server — Multi-tab, multi-project browser interface for terminal tools.
+Works with Claude Code, Ollama, tgpt, or any CLI that reads stdin.
 Projects saved to ~/.echosurf/projects.json
 
 Made by Shubham (https://github.com/ShubhamDubeyy)
@@ -18,8 +18,7 @@ APP_DIR = Path(__file__).parent.resolve()
 CONFIG_DIR = Path.home() / ".echosurf"
 PROJECTS_FILE = CONFIG_DIR / "projects.json"
 
-# Default command template. The message text is piped via stdin.
-# Override with ECHOSURF_CMD env var.
+# Default command. Override with ECHOSURF_CMD env var.
 # Examples:
 #   export ECHOSURF_CMD="claude --print --input-format stream-json --output-format stream-json --include-partial-messages --verbose"
 #   export ECHOSURF_CMD="tgpt"
@@ -32,7 +31,7 @@ DEFAULT_CMD = os.environ.get(
 app = Flask(__name__, static_folder=str(APP_DIR / "static"), template_folder=str(APP_DIR / "static"))
 app.config["SECRET_KEY"] = os.urandom(16).hex()
 socketio = SocketIO(app, cors_allowed_origins="*", ping_timeout=30,
-                    max_http_buffer_size=50 * 1024 * 1024,
+                    max_http_buffer_size=50 * 1024 * 1024,  # 50MB for images
                     manage_session=False)
 
 # ─── Session ─────────────────────────────────────────────────────────────
@@ -46,10 +45,11 @@ class Session:
         self.cmd = cmd or DEFAULT_CMD
         self.process = None
         self.running = False
+        self.resume_id = None   # session_id from first invocation, used for --resume
         self.thread = None
         self.lock = threading.Lock()
         self.created_at = datetime.now(timezone.utc).isoformat()
-        self.messages = []
+        self.messages = []      # conversation history for context
         self._emit_active = True
 
     def start(self):
@@ -59,7 +59,7 @@ class Session:
         return True
 
     def _read_process(self, proc, sid):
-        """Read lines from process stdout/stderr, emit to client."""
+        """Read JSON lines from process stdout, emit text deltas to client."""
         buf = b""
         while self.running:
             try:
@@ -71,9 +71,7 @@ class Session:
                     buf += chunk
                     while b"\n" in buf:
                         line, buf = buf.split(b"\n", 1)
-                        text = line.decode("utf-8", errors="replace").strip()
-                        if text and self._emit_active:
-                            self._emit_text(text, sid)
+                        self._handle_line(line.decode("utf-8", errors="replace").strip(), sid)
                 if proc.poll() is not None:
                     remaining = proc.stdout.read()
                     if remaining:
@@ -81,62 +79,49 @@ class Session:
                     break
             except (OSError, ValueError):
                 break
-
-        # Drain remaining buffer
         if buf.strip():
             for line in buf.decode("utf-8", errors="replace").strip().split("\n"):
-                text = line.strip()
-                if text and self._emit_active:
-                    self._emit_text(text, sid)
-
+                self._handle_line(line.strip(), sid)
         self.running = False
         with self.lock:
             self.process = None
 
-    def _emit_text(self, text: str, sid: str):
-        """Parse and emit text to the client. Tries JSON first (for structured
-        backends like Claude), falls back to raw text for generic CLIs."""
-        # Try parsing as JSON (Claude-style stream-json format)
-        try:
-            obj = json.loads(text)
-            msg_type = obj.get("type", "")
-
-            if msg_type == "system" and obj.get("subtype") == "init":
-                return  # skip init messages
-
-            if msg_type == "stream_event":
-                event = obj.get("event", {})
-                if event.get("type") == "content_block_delta":
-                    delta = event.get("delta", {})
-                    if delta.get("type") == "text_delta":
-                        t = delta.get("text", "")
-                        if t:
-                            socketio.emit("out", {"sid": sid, "text": t})
-                            return
-
-            if msg_type == "assistant":
-                message = obj.get("message", {})
-                content = message.get("content", [])
-                for block in content:
-                    if block.get("type") == "text":
-                        self.messages.append({"role": "assistant", "content": block.get("text", "")})
-                    elif block.get("type") == "tool_use":
-                        self.messages.append({"role": "assistant", "content": "[Tool: %s]" % block.get("name", "?")})
-                return
-
-            # For other JSON types, emit as-is
-            socketio.emit("out", {"sid": sid, "text": text + "\n"})
+    def _handle_line(self, line: str, sid: str):
+        """Parse a single JSON line from backend output."""
+        if not line:
             return
-        except (json.JSONDecodeError, TypeError):
-            pass
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            return
 
-        # Not JSON — emit as raw text (generic CLI output)
-        socketio.emit("out", {"sid": sid, "text": text + "\n"})
+        msg_type = obj.get("type", "")
+
+        if msg_type == "system" and obj.get("subtype") == "init":
+            self.resume_id = obj.get("session_id", self.resume_id)
+            return
+
+        if msg_type == "stream_event":
+            event = obj.get("event", {})
+            if event.get("type") == "content_block_delta":
+                delta = event.get("delta", {})
+                if delta.get("type") == "text_delta":
+                    text = delta.get("text", "")
+                    if text and self._emit_active:
+                        socketio.emit("out", {"sid": sid, "text": text})
+
+        if msg_type == "assistant":
+            message = obj.get("message", {})
+            content = message.get("content", [])
+            for block in content:
+                if block.get("type") == "text":
+                    self.messages.append({"role": "assistant", "content": block.get("text", "")})
+                elif block.get("type") == "tool_use":
+                    self.messages.append({"role": "assistant", "content": "[Tool: %s]" % block.get("name", "?")})
 
     def write(self, text: str, images: list = None):
-        """Send user input by spawning the configured CLI command.
-        Text is sent via stdin. Images are currently passed inline for
-        backends that support base64 in the prompt."""
+        """Send user input by spawning CLI with stream-json input.
+        images: optional list of {data: base64_string, media_type: str}"""
         if not self.running:
             return False
 
@@ -153,41 +138,34 @@ class Session:
                 self.thread.join(timeout=2)
             self._emit_active = True
 
-            # Build input
-            stdin_text = text
-            if images:
-                # For generic CLIs, append a note about attached images
-                import base64 as b64
-                img_descs = []
-                for i, img in enumerate(images):
-                    data = img.get("data", "")
-                    media = img.get("media_type", "image/png")
-                    if data:
-                        img_descs.append("[Image %d: %s, %s bytes base64]" % (
-                            i + 1, media, len(data)))
-                if img_descs:
-                    stdin_text = text + "\n\n" + "\n".join(img_descs)
+            msg = self._build_message(text, images or [])
+            json_input = json.dumps(msg) + "\n"
 
             env = os.environ.copy()
             env["TERM"] = "dumb"
 
-            wd = str(Path(self.workdir).expanduser().resolve())
-
-            # Parse command — supports quoted args via shlex
             cmd_parts = shlex.split(self.cmd)
+
+            # Images require a vision-capable model
+            if images:
+                cmd_parts.extend(["--model", os.environ.get("ECHOSURF_VISION_MODEL", "sonnet")])
+            if self.resume_id:
+                cmd_parts.extend(["--resume", self.resume_id])
+
+            wd = str(Path(self.workdir).expanduser().resolve())
 
             try:
                 proc = subprocess.Popen(
                     cmd_parts,
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
+                    stderr=subprocess.DEVNULL,
                     cwd=wd,
                     env=env,
                     text=False,
                 )
                 try:
-                    proc.stdin.write(stdin_text.encode("utf-8"))
+                    proc.stdin.write(json_input.encode("utf-8"))
                     proc.stdin.close()
                 except BrokenPipeError:
                     pass
@@ -198,17 +176,49 @@ class Session:
                 )
                 self.thread.start()
                 return True
-            except FileNotFoundError:
-                err_msg = "Command not found: %s" % cmd_parts[0]
-                print("[EchoSurf] %s" % err_msg)
-                socketio.emit("out", {"sid": self.id, "text": "[Error] %s\n" % err_msg})
-                self.running = False
-                return False
             except Exception as e:
                 print("[EchoSurf] Error spawning process: %s" % e)
-                socketio.emit("out", {"sid": self.id, "text": "[Error] Failed to run: %s\n" % e})
+                socketio.emit("out", {"sid": self.id, "text": "[Error] Failed to run command\n"})
                 self.running = False
                 return False
+
+    def _build_message(self, text: str, images: list) -> dict:
+        """Build a stream-json user message with optional image blocks."""
+        import base64 as b64
+        content = []
+        for img in images:
+            data = img.get("data", "")
+            media = img.get("media_type", "image/png")
+            if not media or not media.startswith("image/"):
+                media = "image/png"
+            if not data:
+                continue
+            try:
+                decoded = b64.b64decode(data, validate=True)
+                print("[EchoSurf] Image: %s, size=%d bytes (%d b64 chars)" % (media, len(decoded), len(data)))
+            except Exception as e:
+                print("[EchoSurf] Invalid base64 image data: %s" % e)
+                continue
+            content.append({
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": media,
+                    "data": data,
+                },
+            })
+        if text.strip():
+            content.append({"type": "text", "text": text})
+        elif not content:
+            content.append({"type": "text", "text": ""})
+
+        return {
+            "type": "user",
+            "message": {
+                "role": "user",
+                "content": content,
+            },
+        }
 
     def stop(self):
         """Kill process and clean up."""
@@ -221,6 +231,7 @@ class Session:
                 except Exception:
                     pass
                 self.process = None
+        self.resume_id = None
 
     def to_dict(self):
         return {
@@ -420,7 +431,7 @@ def main():
     print(f"""
 ╔════════════════════════════════════════════════════════╗
 ║                  EchoSurf v0.1.0                        ║
-║     Multi-tab AI assistant browser interface           ║
+║     Multi-tab browser interface for terminal tools     ║
 ║                                                        ║
 ║  Server:  http://{args.host}:{args.port}                      ║
 ║  Config:  {PROJECTS_FILE}

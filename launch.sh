@@ -1,6 +1,6 @@
 #!/bin/bash
 # EchoSurf Launcher
-# Opens the multi-tab AI assistant browser interface
+# Opens the multi-tab browser interface for terminal tools
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PORT="${ECHOSURF_PORT:-8787}"
@@ -9,7 +9,7 @@ cd "$SCRIPT_DIR"
 
 echo "╔════════════════════════════════════╗"
 echo "║       EchoSurf v0.1.0              ║"
-echo "║   Multi-tab AI browser interface   ║"
+echo "║   Multi-tab terminal interface     ║"
 echo "╚════════════════════════════════════╝"
 echo ""
 echo "  Starting server..."
